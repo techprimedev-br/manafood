@@ -3006,6 +3006,32 @@ def api_baixar_conta(data):
     if conta['status']=='pago': conn.close(); return {"ok":False,"erro":"ja pago"}
     tipo_fin='entrada' if conta['tipo']=='receber' else 'saida'
     cat_fin=conta['categoria'] or ('Credito recebido' if conta['tipo']=='receber' else 'Conta paga')
+    # ── BAIXA PARCIAL ──────────────────────────────────────────────────────────
+    # Se vier 'valor' menor que o saldo da conta, baixa só essa parte: lança o valor
+    # pago no financeiro, cria uma linha 'pago' (comprovante da parcela) e a conta
+    # original continua pendente só com o restante. Sem 'valor' = baixa total (como antes).
+    valor_baixa=data.get('valor')
+    if valor_baixa not in (None,''):
+        try: valor_baixa=round(float(str(valor_baixa).replace(',','.')),2)
+        except Exception: conn.close(); return {"ok":False,"erro":"valor invalido"}
+        saldo=round(float(conta['valor']),2)
+        if valor_baixa<=0: conn.close(); return {"ok":False,"erro":"valor deve ser maior que zero"}
+        if valor_baixa>saldo+0.005: conn.close(); return {"ok":False,"erro":"valor maior que o saldo da conta"}
+        if valor_baixa<saldo-0.005:
+            restante=round(saldo-valor_baixa,2)
+            c.execute("INSERT INTO financeiro (tipo,descricao,valor,categoria,pagamento,data_movimentacao) VALUES (?,?,?,?,?,?)",
+                      (tipo_fin,f"Baixa parcial: {conta['descricao']}",valor_baixa,cat_fin,'baixa manual',_hoje()))
+            fin_id=c.lastrowid
+            c.execute("INSERT INTO contas (tipo,descricao,valor,vencimento,status,cliente_id,cliente_fornecedor,categoria,venda_id,financeiro_id) VALUES (?,?,?,?,'pago',?,?,?,?,?)",
+                      (conta['tipo'],f"{conta['descricao']} (pagamento parcial)",valor_baixa,conta['vencimento'],
+                       conta.get('cliente_id'),conta.get('cliente_fornecedor',''),conta['categoria'],conta.get('venda_id'),fin_id))
+            c.execute("UPDATE contas SET valor=? WHERE id=?", (restante, conta_id))
+            if conta.get('cliente_id'):
+                c.execute("INSERT INTO historico_cliente (cliente_id,tipo,descricao,valor,referencia_id) VALUES (?,?,?,?,?)",
+                          (conta['cliente_id'], 'pagamento', f"✅ Pagamento parcial recebido: {conta['descricao']} (restam {fmt_val(restante)})", valor_baixa, conta_id))
+            uid=data.get('_uid'); unome=data.get('_unome','Sistema')
+            _log(c, uid, unome, 'BAIXA', 'Contas', f"Baixa parcial: {conta['descricao']} — {fmt_val(valor_baixa)} (restam {fmt_val(restante)})")
+            conn.commit(); conn.close(); return {"ok":True,"parcial":True,"restante":restante}
     c.execute("INSERT INTO financeiro (tipo,descricao,valor,categoria,pagamento,data_movimentacao) VALUES (?,?,?,?,?,?)",
               (tipo_fin,f"Baixa: {conta['descricao']}",conta['valor'],cat_fin,'baixa manual',_hoje()))
     fin_id=c.lastrowid

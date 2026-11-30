@@ -4486,6 +4486,45 @@ function _customConfirm(msg, opts){
   });
 }
 
+// ── MODAL: VALOR DA BAIXA (total ou parcial) ──
+function _pedirValorBaixa(valorTotal){
+  valorTotal=Math.round(parseFloat(valorTotal||0)*100)/100;
+  return new Promise(function(resolve){
+    var overlay=document.createElement('div');
+    overlay.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:99999;display:flex;align-items:center;justify-content:center;animation:fadeIn .15s';
+    overlay.innerHTML='<div style="background:#fff;border-radius:16px;padding:26px 24px;max-width:400px;width:90%;text-align:center;box-shadow:0 8px 40px rgba(0,0,0,.25);animation:scaleIn .2s">'+
+      '<div style="font-size:40px;margin-bottom:8px">💵</div>'+
+      '<div style="font-size:16px;font-weight:800;color:#1a1a2e;margin-bottom:6px">Baixar conta</div>'+
+      '<div style="font-size:13px;color:#555;margin-bottom:14px">Saldo da conta: <b>'+fmt(valorTotal)+'</b><br>Informe o valor recebido/pago (pode ser parcial).</div>'+
+      '<input id="_bx_val" type="text" inputmode="decimal" value="'+valorTotal.toFixed(2).replace('.',',')+'" style="width:100%;box-sizing:border-box;padding:12px;border:2px solid #e2e8f0;border-radius:10px;font-size:18px;font-weight:700;text-align:center">'+
+      '<div id="_bx_info" style="font-size:12px;margin:8px 0 18px;min-height:16px;color:#16a34a">Baixa total</div>'+
+      '<div style="display:flex;gap:10px;justify-content:center">'+
+      '<button id="_bx_cancel" style="flex:1;padding:11px;border-radius:10px;border:1px solid #e2e8f0;background:#fff;font-size:14px;font-weight:600;cursor:pointer;color:#64748b">Cancelar</button>'+
+      '<button id="_bx_ok" style="flex:1;padding:11px;border-radius:10px;border:none;background:var(--accent);color:#fff;font-size:14px;font-weight:700;cursor:pointer">Confirmar</button>'+
+      '</div></div>';
+    document.body.appendChild(overlay);
+    var inp=overlay.querySelector('#_bx_val'), info=overlay.querySelector('#_bx_info');
+    function lerValor(){ return Math.round(parseFloat(String(inp.value).replace(/\./g,'').replace(',','.'))*100)/100; }
+    function atualizar(){
+      var v=lerValor();
+      if(isNaN(v)||v<=0){info.style.color='#dc2626';info.textContent='Informe um valor maior que zero';return}
+      if(v>valorTotal+0.005){info.style.color='#dc2626';info.textContent='Valor maior que o saldo da conta';return}
+      if(v<valorTotal-0.005){info.style.color='#d97706';info.textContent='Baixa parcial — restará '+fmt(valorTotal-v)+' pendente';return}
+      info.style.color='#16a34a';info.textContent='Baixa total';
+    }
+    function confirmar(){
+      var v=lerValor();
+      if(isNaN(v)||v<=0||v>valorTotal+0.005){atualizar();return}
+      overlay.remove();resolve(v);
+    }
+    inp.addEventListener('input',atualizar);
+    inp.addEventListener('keydown',function(e){if(e.key==='Enter')confirmar();if(e.key==='Escape'){overlay.remove();resolve(null)}});
+    overlay.querySelector('#_bx_ok').onclick=confirmar;
+    overlay.querySelector('#_bx_cancel').onclick=function(){overlay.remove();resolve(null)};
+    setTimeout(function(){inp.focus();inp.select()},50);
+  });
+}
+
 function _calcTroco(){
   var recebido=parseFloat(document.getElementById('troco-recebido').value)||0;
   var sub=carrinho.reduce(function(s,i){return s+i.subtotal-(i.desconto_item||0)},0);
@@ -5279,7 +5318,7 @@ async function abrirDetalheCliente(id){
   const contasEl=document.getElementById('cl-det-contas');
   if(data.contas&&data.contas.length){
     const hj=hoje();
-    contasEl.innerHTML=`<div class="card" style="padding:0;overflow:hidden"><table class="tbl">
+    contasEl.innerHTML=`<div class="card" style="padding:0;overflow-x:auto;-webkit-overflow-scrolling:touch"><table class="tbl" style="min-width:560px">
       <thead><tr><th>Descrição</th><th>Valor</th><th>Vencto</th><th>Status</th><th>Ação</th></tr></thead>
       <tbody>${data.contas.map(ct=>{
         const venc=ct.status==='pendente'&&ct.vencimento<hj;
@@ -5289,13 +5328,13 @@ async function abrirDetalheCliente(id){
           :venc?'<span class="badge badge-venc">Vencida</span>'
           :'<span class="badge badge-pend">Pendente</span>';
         const acao=ct.status==='pendente'||ct.status==='estornado'
-          ?`<button class="btn-sm btn-baixar" onclick="baixarContaDet(${ct.id})">✓ Baixar</button>`
+          ?`<button class="btn-sm btn-baixar" onclick="baixarContaDet(${ct.id},${ct.valor})">✓ Baixar</button>`
           :`<button class="btn-sm btn-estornar" onclick="estornarContaDet(${ct.id})">↩ Estornar</button>`;
         return `<tr class="${venc?'vencido':''}">
           <td style="font-weight:700;font-size:12px">${ct.descricao}</td>
-          <td>${fmt(ct.valor)}</td>
-          <td style="font-size:12px">${fmtData(ct.vencimento)}</td>
-          <td>${badge}</td><td>${acao}</td></tr>`;
+          <td style="white-space:nowrap">${fmt(ct.valor)}</td>
+          <td style="font-size:12px;white-space:nowrap">${fmtData(ct.vencimento)}</td>
+          <td style="white-space:nowrap">${badge}</td><td style="white-space:nowrap">${acao}</td></tr>`;
       }).join('')}</tbody></table></div>`;
   } else {
     contasEl.innerHTML='<div class="empty">Nenhuma conta registrada</div>';
@@ -5338,9 +5377,15 @@ async function abrirDetalheCliente(id){
   document.getElementById('cl-det-painel').style.display='block';
 }
 
-async function baixarContaDet(contaId){
-  const res=await api('/contas/baixar','POST',Object.assign({id:contaId}, _u()));
-  if(res&&res.ok){toast('Conta baixada!');await abrirDetalheCliente(clienteDetalheId);}
+async function baixarContaDet(contaId,valorConta){
+  const payload=Object.assign({id:contaId}, _u());
+  if(valorConta!==undefined){
+    const v=await _pedirValorBaixa(valorConta);
+    if(v===null) return;
+    payload.valor=v;
+  }
+  const res=await api('/contas/baixar','POST',payload);
+  if(res&&res.ok){toast(res.parcial?('Pagamento parcial registrado! Restam '+fmt(res.restante)):'Conta baixada!');await abrirDetalheCliente(clienteDetalheId);}
   else toast('Erro ao baixar','err');
 }
 
@@ -5801,7 +5846,7 @@ async function loadContas(){
         const vencido=c.status==='pendente'&&c.vencimento<hoje_str;
         const badge=c.status==='pago'?'<span class="badge badge-pago">✅ Pago</span>':c.status==='estornado'?'<span class="badge badge-estornado">↩ Estornado</span>':vencido?'<span class="badge badge-venc">Vencida</span>':'<span class="badge badge-pend">Pendente</span>';
         const acoes=c.status==='pendente'||c.status==='estornado'
-          ?`<button class="btn-sm btn-baixar" onclick="baixarConta(${c.id})" style="padding:4px 10px;border-radius:6px;font-size:11px;font-weight:700;cursor:pointer">✓ Baixar</button>
+          ?`<button class="btn-sm btn-baixar" onclick="baixarConta(${c.id},${c.valor})" style="padding:4px 10px;border-radius:6px;font-size:11px;font-weight:700;cursor:pointer">✓ Baixar</button>
             <button class="btn-sm btn-del" onclick="excluirConta(${c.id})" style="padding:4px 10px;border-radius:6px;font-size:11px;cursor:pointer">✕</button>`
           :`<button class="btn-sm btn-estornar" onclick="estornarConta(${c.id})" style="padding:4px 10px;border-radius:6px;font-size:11px;cursor:pointer">↩ Estornar</button>
             <button class="btn-sm btn-del" onclick="excluirConta(${c.id})" style="padding:4px 10px;border-radius:6px;font-size:11px;cursor:pointer">✕</button>`;
@@ -5830,7 +5875,7 @@ async function loadContas(){
       const vencido=c.status==='pendente'&&c.vencimento<hoje_str;
       const badge=c.status==='pago'?'<span class="badge badge-pago">✅ Pago</span>':c.status==='estornado'?'<span class="badge badge-estornado">↩ Estornado</span>':vencido?'<span class="badge badge-venc">Vencida</span>':'<span class="badge badge-pend">Pendente</span>';
       const acoes=c.status==='pendente'||c.status==='estornado'
-        ?`<button class="btn-sm btn-baixar" onclick="baixarConta(${c.id})">✓ Baixar</button>
+        ?`<button class="btn-sm btn-baixar" onclick="baixarConta(${c.id},${c.valor})">✓ Baixar</button>
           <button class="btn-sm btn-del" style="margin-left:4px" onclick="excluirConta(${c.id})">✕</button>`
         :`<button class="btn-sm btn-estornar" onclick="estornarConta(${c.id})">↩ Estornar</button>
           <button class="btn-sm btn-del" style="margin-left:4px" onclick="excluirConta(${c.id})">✕</button>`;
@@ -5841,9 +5886,15 @@ async function loadContas(){
   renderLista(data.a_pagar,'lista-pagar');
 }
 
-async function baixarConta(id){
-  const res=await api('/contas/baixar','POST',Object.assign({id}, _u()));
-  if(res&&res.ok){await loadContas();await loadFinanceiro();toast('Conta baixada e lançada no financeiro!')}
+async function baixarConta(id,valorConta){
+  const payload=Object.assign({id}, _u());
+  if(valorConta!==undefined){
+    const v=await _pedirValorBaixa(valorConta);
+    if(v===null) return;
+    payload.valor=v;
+  }
+  const res=await api('/contas/baixar','POST',payload);
+  if(res&&res.ok){await loadContas();await loadFinanceiro();toast(res.parcial?('Baixa parcial lançada no financeiro! Restam '+fmt(res.restante)):'Conta baixada e lançada no financeiro!')}
   else toast('Erro ao baixar','err');
 }
 async function excluirConta(id){
