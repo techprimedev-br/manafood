@@ -1,4 +1,7 @@
-﻿## v4.10.]6
+﻿## v4.10.8
+- CORREÇÃO DE BUG
+
+## v4.10.]6
 - CORREÇÃO DE BUG
 
 ## v4.10.5
