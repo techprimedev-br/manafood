@@ -239,6 +239,7 @@ def init_database():
         "CREATE TABLE IF NOT EXISTS convenios (id INTEGER PRIMARY KEY AUTOINCREMENT, nome TEXT NOT NULL, responsavel TEXT DEFAULT '', telefone TEXT DEFAULT '', limite_credito REAL DEFAULT 0, observacao TEXT DEFAULT '', ativo INTEGER DEFAULT 1, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)",
         "ALTER TABLE convenios ADD COLUMN tipo TEXT DEFAULT 'crediario'",
         "ALTER TABLE convenios ADD COLUMN sem_limite INTEGER DEFAULT 0",
+        "UPDATE contas SET status='pendente' WHERE status='estornado' AND (venda_id IS NULL OR venda_id NOT IN (SELECT id FROM vendas WHERE cancelada=1))",
         # Cliente pode usar o limite definido no convênio, ou ter um limite próprio
         "ALTER TABLE clientes ADD COLUMN limite_tipo TEXT DEFAULT 'convenio'",
         # Liga a entrada de XML ao fornecedor (cliente tipo='juridica') quando o CNPJ bate
@@ -3025,7 +3026,7 @@ def api_baixar_conta(data):
             c.execute("INSERT INTO contas (tipo,descricao,valor,vencimento,status,cliente_id,cliente_fornecedor,categoria,venda_id,financeiro_id) VALUES (?,?,?,?,'pago',?,?,?,?,?)",
                       (conta['tipo'],f"{conta['descricao']} (pagamento parcial)",valor_baixa,conta['vencimento'],
                        conta.get('cliente_id'),conta.get('cliente_fornecedor',''),conta['categoria'],conta.get('venda_id'),fin_id))
-            c.execute("UPDATE contas SET valor=? WHERE id=?", (restante, conta_id))
+            c.execute("UPDATE contas SET valor=?, status='pendente' WHERE id=?", (restante, conta_id))
             if conta.get('cliente_id'):
                 c.execute("INSERT INTO historico_cliente (cliente_id,tipo,descricao,valor,referencia_id) VALUES (?,?,?,?,?)",
                           (conta['cliente_id'], 'pagamento', f"✅ Pagamento parcial recebido: {conta['descricao']} (restam {fmt_val(restante)})", valor_baixa, conta_id))
@@ -3053,7 +3054,9 @@ def api_estornar_conta(data):
     if conta['status']!='pago': conn.close(); return {"ok":False,"erro":"conta nao esta paga"}
     # Mantém a baixa original no financeiro e lança a saída de estorno (saldo líquido zero).
     # Antes a baixa era apagada E a saída lançada, descontando o valor duas vezes.
-    c.execute("UPDATE contas SET status='estornado', financeiro_id=NULL WHERE id=?", (conta_id,))
+    # A conta volta para 'pendente': o dinheiro foi devolvido (saída abaixo), então a dívida
+    # voltou a existir e precisa entrar no saldo devedor / totais a receber.
+    c.execute("UPDATE contas SET status='pendente', financeiro_id=NULL WHERE id=?", (conta_id,))
     tipo_fin='saida' if conta['tipo']=='receber' else 'entrada'
     c.execute("INSERT INTO financeiro (tipo,descricao,valor,categoria,pagamento,data_movimentacao) VALUES (?,?,?,?,?,?)",
               (tipo_fin,f"Estorno: {conta['descricao']}",conta['valor'],'Estorno','estorno manual',_hoje()))

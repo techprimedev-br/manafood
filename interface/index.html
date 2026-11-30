@@ -2016,7 +2016,7 @@ body{font-family:'Inter',system-ui,sans-serif;background:var(--bg);color:var(--t
       <div class="subtab" id="subtab-convenios">
         <div class="card" style="max-width:520px;margin-bottom:16px">
           <div class="card-title" id="cv-form-titulo">🤝 Novo crediário/convênio</div>
-          <input type="hidden" id="cv-id">
+          <input type="hidden" id="cv-conv-id">
           <div class="cad-form">
             <div class="form-group full"><label>Nome *</label><input id="cv-nome" placeholder="ex: Empresa Alpha, Convênio Prefeitura..."></div>
             <div class="form-group"><label>Tipo</label>
@@ -3717,7 +3717,7 @@ function onSemLimiteConvenioChange(){
   if(sem) inp.value='';
 }
 async function salvarConvenio(){
-  const id=document.getElementById('cv-id').value;
+  const id=document.getElementById('cv-conv-id').value;
   const nome=document.getElementById('cv-nome').value.trim();
   if(!nome){toast('Informe o nome do convênio','err');return}
   const payload={
@@ -3740,7 +3740,7 @@ async function salvarConvenio(){
 }
 function editarConvenio(id){
   const cv=convenios.find(x=>x.id===id); if(!cv) return;
-  document.getElementById('cv-id').value=cv.id;
+  document.getElementById('cv-conv-id').value=cv.id;
   document.getElementById('cv-nome').value=cv.nome;
   document.getElementById('cv-tipo').value=cv.tipo||'crediario';
   document.getElementById('cv-responsavel').value=cv.responsavel||'';
@@ -3753,7 +3753,7 @@ function editarConvenio(id){
   document.getElementById('cv-btn-salvar').textContent='Salvar alterações';
 }
 function limparFormConvenio(){
-  document.getElementById('cv-id').value='';
+  document.getElementById('cv-conv-id').value='';
   ['cv-nome','cv-responsavel','cv-telefone','cv-limite','cv-obs'].forEach(i=>document.getElementById(i).value='');
   document.getElementById('cv-tipo').value='crediario';
   document.getElementById('cv-sem-limite').checked=false;
